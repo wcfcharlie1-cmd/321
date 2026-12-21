@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lo-Fi 專注氛圍工作台</title>
+  <style>
+    :root {
+      --bg-top: #0f172a;
+      --bg-bottom: #1e1b4b;
+      --card-bg: rgba(30, 41, 59, 0.55);
+      --card-border: rgba(255, 255, 255, 0.12);
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --accent: #f59e0b;
+      --accent-hover: #fbbf24;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+
+    body {
+      min-height: 100vh;
+      background: linear-gradient(180deg, var(--bg-top), var(--bg-bottom));
+      color: var(--text-main);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 24px;
+      overflow-x: hidden;
+    }
+
+    #rain-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    .dashboard {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 920px;
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 20px;
+    }
+
+    @media (max-width: 768px) {
+      .dashboard { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--card-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--card-border);
+      border-radius: 20px;
+      padding: 24px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    .card-title {
+      font-size: 0.95rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* 番茄鐘 */
+    .timer-modes {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+
+    .mode-btn {
+      flex: 1;
+      padding: 8px;
+      border-radius: 10px;
+      border: 1px solid var(--card-border);
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    .mode-btn.active {
+      background: rgba(245, 158, 11, 0.2);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .timer-display {
+      font-size: 4.5rem;
+      font-weight: 700;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+      margin: 12px 0 24px;
+      text-shadow: 0 0 24px rgba(245, 158, 11, 0.25);
+    }
+
+    .timer-controls {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+    }
+
+    .btn {
+      padding: 10px 24px;
+      border-radius: 12px;
+      border: none;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    .btn-primary { background: var(--accent); color: #0f172a; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-secondary { background: rgba(255, 255, 255, 0.1); color: var(--text-main); }
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.2); }
+
+    /* 白噪音混音器 */
+    .mixer-list { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
+    .mixer-item { display: flex; flex-direction: column; gap: 6px; }
+    .mixer-label { display: flex; justify-content: space-between; font-size: 0.9rem; }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    /* 待辦清單 */
+    .todo-form { display: flex; gap: 8px; margin-bottom: 16px; }
+    .todo-input {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--card-border);
+      background: rgba(15, 23, 42, 0.6);
+      color: var(--text-main);
+      outline: none;
+    }
+    .todo-input:focus { border-color: var(--accent); }
+
+    .todo-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 360px;
+      overflow-y: auto;
+    }
+
+    .todo-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.05);
+      transition: 0.2s;
+    }
+
+    .todo-item.done span {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+
+    .todo-left { display: flex; align-items: center; gap: 10px; cursor: pointer; flex: 1; }
+    .del-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 1.1rem;
+    }
+    .del-btn:hover { color: #f87171; }
+  </style>
+</head>
+<body>
+  <canvas id="rain-canvas"></canvas>
+
+  <main class="dashboard">
+    <!-- 左側：番茄鐘 + 混音器 -->
+    <section class="card">
+      <div class="card-title"><span>🍅 專注計時器</span></div>
+      <div class="timer-modes">
+        <button class="mode-btn active" data-time="1500">專注 25m</button>
+        <button class="mode-btn" data-time="300">短休 5m</button>
+        <button class="mode-btn" data-time="900">長休 15m</button>
+      </div>
+      <div class="timer-display" id="timer-display">25:00</div>
+      <div class="timer-controls">
+        <button class="btn btn-primary" id="start-btn">開始專注</button>
+        <button class="btn btn-secondary" id="reset-btn">重設</button>
+      </div>
+
+      <div class="mixer-list">
+        <div class="card-title" style="margin-bottom: 4px;"><span>🎧 氛圍混音器</span></div>
+        <div class="mixer-item">
+          <div class="mixer-label"><span>🌧️ 窗外雨聲</span><span id="rain-val">0%</span></div>
+          <input type="range" id="rain-vol" min="0" max="1" step="0.01" value="0" />
+        </div>
+        <div class="mixer-item">
+          <div class="mixer-label"><span>🌊 深海白噪音</span><span id="brown-val">0%</span></div>
+          <input type="range" id="brown-vol" min="0" max="1" step="0.01" value="0" />
+        </div>
+        <div class="mixer-item">
+          <div class="mixer-label"><span>📻 黑膠溫暖底噪</span><span id="vinyl-val">0%</span></div>
+          <input type="range" id="vinyl-vol" min="0" max="1" step="0.01" value="0" />
+        </div>
+      </div>
+    </section>
+
+    <!-- 右側：待辦清單 -->
+    <section class="card">
+      <div class="card-title">
+        <span>📝 今日任務</span>
+        <span id="task-count">0 項</span>
+      </div>
+      <form class="todo-form" id="todo-form">
+        <input type="text" class="todo-input" id="todo-input" placeholder="輸入要專注完成的任務..." required />
+        <button type="submit" class="btn btn-primary" style="padding: 10px 16px;">新增</button>
+      </form>
+      <ul class="todo-list" id="todo-list"></ul>
+    </section>
+  </main>
+
+  <script>
+    /* --- 1. 雨夜背景動畫 --- */
+    const canvas = document.getElementById('rain-canvas');
+    const ctx = canvas.getContext('2d');
+    let drops = [];
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      drops = Array.from({ length: 110 }, () => ({
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        len: Math.random() * 18 + 10,
+        speed: Math.random() * 6 + 4,
+        opacity: Math.random() * 0.25 + 0.08
+      }));
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    function drawRain() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.lineWidth = 1.2;
+      for (const d of drops) {
+        ctx.strokeStyle = `rgba(148, 163, 184, ${d.opacity})`;
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x - 1.5, d.y + d.len);
+        ctx.stroke();
+        d.y += d.speed;
+        d.x -= 0.8;
+        if (d.y > canvas.height) { d.y = -d.len; d.x = Math.random() * canvas.width; }
+      }
+      requestAnimationFrame(drawRain);
+    }
+    drawRain();
+
+    /* --- 2. 番茄鐘計時器 --- */
+    let totalSeconds = 1500;
+    let remaining = totalSeconds;
+    let timerId = null;
+
+    const display = document.getElementById('timer-display');
+    const startBtn = document.getElementById('start-btn');
+    const resetBtn = document.getElementById('reset-btn');
+    const modeBtns = document.querySelectorAll('.mode-btn');
+
+    function updateDisplay() {
+      const m = String(Math.floor(remaining / 60)).padStart(2, '0');
+      const s = String(remaining % 60).padStart(2, '0');
+      display.textContent = `${m}:${s}`;
+      document.title = `${m}:${s} - Lo-Fi 專注工作台`;
+    }
+
+    function playChime() {
+      const ac = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(528, ac.currentTime);
+      gain.gain.setValueAtTime(0.3, ac.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 1.5);
+      osc.connect(gain).connect(ac.destination);
+      osc.start();
+      osc.stop(ac.currentTime + 1.5);
+    }
+
+    startBtn.addEventListener('click', () => {
+      if (timerId) {
+        clearInterval(timerId);
+        timerId = null;
+        startBtn.textContent = '繼續專注';
+      } else {
+        startBtn.textContent = '暫停';
+        timerId = setInterval(() => {
+          remaining--;
+          updateDisplay();
+          if (remaining <= 0) {
+            clearInterval(timerId);
+            timerId = null;
+            startBtn.textContent = '開始專注';
+            playChime();
+          }
+        }, 1000);
+      }
+    });
+
+    resetBtn.addEventListener('click', () => {
+      clearInterval(timerId);
+      timerId = null;
+      remaining = totalSeconds;
+      startBtn.textContent = '開始專注';
+      updateDisplay();
+    });
+
+    modeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        modeBtns.forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        clearInterval(timerId);
+        timerId = null;
+        totalSeconds = Number(btn.dataset.time);
+        remaining = totalSeconds;
+        startBtn.textContent = '開始專注';
+        updateDisplay();
+      });
+    });
+
+    /* --- 3. Web Audio API 白噪音合成器 --- */
+    let audioCtx = null;
+    const gains = {};
+
+    function initAudio() {
+      if (audioCtx) return;
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const bufferSize = audioCtx.sampleRate * 2;
+
+      // 建立白噪音與棕色噪音緩衝
+      const makeNoise = (type, filterFreq, filterType) => {
+        const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+        const data = buffer.getChannelData(0);
+        let lastOut = 0;
+        for (let i = 0; i < bufferSize; i++) {
+          const white = Math.random() * 2 - 1;
+          if (type === 'brown') {
+            data[i] = (lastOut + 0.02 * white) / 1.02;
+            lastOut = data[i];
+            data[i] *= 3.5;
+          } else if (type === 'vinyl') {
+            data[i] = Math.random() > 0.998 ? (Math.random() * 2 - 1) * 0.8 : white * 0.08;
+          } else {
+            data[i] = white * 0.5;
+          }
+        }
+        const src = audioCtx.createBufferSource();
+        src.buffer = buffer;
+        src.loop = true;
+
+        const filter = audioCtx.createBiquadFilter();
+        filter.type = filterType;
+        filter.frequency.value = filterFreq;
+
+        const gain = audioCtx.createGain();
+        gain.gain.value = 0;
+
+        src.connect(filter).connect(gain).connect(audioCtx.destination);
+        src.start();
+        return gain;
+      };
+
+      gains.rain = makeNoise('white', 1200, 'lowpass');
+      gains.brown = makeNoise('brown', 400, 'lowpass');
+      gains.vinyl = makeNoise('vinyl', 2500, 'bandpass');
+    }
+
+    ['rain', 'brown', 'vinyl'].forEach(key => {
+      const slider = document.getElementById(`${key}-vol`);
+      const label = document.getElementById(`${key}-val`);
+      slider.addEventListener('input', e => {
+        initAudio();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const v = Number(e.target.value);
+        gains[key].gain.setTargetAtTime(v * 0.4, audioCtx.currentTime, 0.05);
+        label.textContent = `${Math.round(v * 100)}%`;
+      });
+    });
+
+    /* --- 4. 待辦清單 (localStorage) --- */
+    let todos = JSON.parse(localStorage.getItem('lofi-todos') || '[]');
+    const todoForm = document.getElementById('todo-form');
+    const todoInput = document.getElementById('todo-input');
+    const todoList = document.getElementById('todo-list');
+    const taskCount = document.getElementById('task-count');
+
+    function renderTodos() {
+      todoList.innerHTML = '';
+      todos.forEach((t, idx) => {
+        const li = document.createElement('li');
+        li.className = `todo-item ${t.done ? 'done' : ''}`;
+        li.innerHTML = `
+          <div class="todo-left">
+            <input type="checkbox" ${t.done ? 'checked' : ''} />
+            <span></span>
+          </div>
+          <button class="del-btn" title="刪除">✕</button>
+        `;
+        li.querySelector('span').textContent = t.text;
+        li.querySelector('.todo-left').addEventListener('click', () => {
+          todos[idx].done = !todos[idx].done;
+          saveTodos();
+        });
+        li.querySelector('.del-btn').addEventListener('click', () => {
+          todos.splice(idx, 1);
+          saveTodos();
+        });
+        todoList.appendChild(li);
+      });
+      taskCount.textContent = `${todos.filter(t => !t.done).length} 項未完成`;
+    }
+
+    function saveTodos() {
+      localStorage.setItem('lofi-todos', JSON.stringify(todos));
+      renderTodos();
+    }
+
+    todoForm.addEventListener('submit', e => {
+      e.preventDefault();
+      const text = todoInput.value.trim();
+      if (!text) return;
+      todos.push({ text, done: false });
+      todoInput.value = '';
+      saveTodos();
+    });
+
+    renderTodos();
+  </script>
+</body>
+</html>
